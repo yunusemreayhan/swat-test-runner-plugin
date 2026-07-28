@@ -186,6 +186,7 @@ Example — standalone mode on a specific bench:
 | Class shows "errored" | No `PASSED`/`FAILED` markers found in output — open **Test Results** and read the log (usually a framework/testbench init failure, not a test failure). |
 | Wrong Java version | Set `swat-taf-runner.javaHome` to a Java 25 home. |
 | JUnit unit tests (src/test/java) don't run with the taf profile | By design — the taf profile only handles TestNG/TAF tests. Use the stock *Run Tests* profile for unit tests (choose it from the ▾ dropdown). |
+| **TAF test ran with the stock profile by mistake** (symptoms: setup fails on a random bench, maas `400 suiteFile required` spam, run never finishes) | You clicked ▶ while the **stock** profile was active — the test then runs under plain TestNG (`com.microsoft.java.test.runner.Launcher`) with **no dispatcher / no bench booking**, TAF half-bootstraps via its TestNG listener, and its reporter retries rejected maas pushes for up to 30 min (`HttpPostJsonAsync.join`), keeping the JVM alive. Fix: select the **`taf`** profile (▾ dropdown → `taf`) so it's the default, stop the hung debug session (■ button), and rerun. Verify via the `=== TAF launch: java -Dtaf.suite=... com.ericsson.taf.Main ===` banner in Test Results. |
 | Nothing happens after clicking run | Check that the selected profile is `taf` (▾ dropdown). Also check the extension host log: *Output → Extension Host (Remote)* for `SWAT TAF Runner` lines. |
 
 ---
