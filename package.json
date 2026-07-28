@@ -2,7 +2,7 @@
   "name": "swat-taf-runner",
   "displayName": "SWAT TAF Test Runner",
   "description": "Run Ericsson SWAT TAF tests (com.ericsson.taf.Main) from the VS Code Test Explorer. Works on top of the unmodified vscode-java-test extension.",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "publisher": "ehnxnsm",
   "license": "MIT",
   "engines": {
@@ -48,7 +48,12 @@
         "swat-taf-runner.liveReport": {
           "type": "boolean",
           "default": true,
-          "description": "Live maas reporting (-DliveReportEnabled). true = upload results to the maoni regression matrix (taf-run.sh parity). false = recommended for local dev runs: no maas 400 spam (suiteFile is null for ad-hoc class runs) and no up-to-30-min push-retry tail at JVM shutdown. Local JCAT html report is still produced."
+          "description": "Live maas reporting. true = upload results to the maoni regression matrix (taf-run.sh parity). false = recommended for local dev runs: MaasReporter is removed from the TAF execution template (auto-derived from the repo's default.yaml, passed via -Dtaf.template) plus -DliveReportEnabled=false — no maas 400 spam, no up-to-30-min push-retry tail at JVM shutdown. Local JCAT html report is still produced."
+        },
+        "swat-taf-runner.tafTemplate": {
+          "type": "string",
+          "default": "",
+          "description": "Absolute path to a custom TAF execution template (yaml), passed as -Dtaf.template. Overrides the auto-derived template from swat-taf-runner.liveReport=false. Empty = framework default (templates/default.yaml)."
         }
       }
     }

@@ -5,6 +5,8 @@
 // as scripts/taf-run.sh in the swat repo.
 
 import * as vscode from 'vscode';
+import * as fs from 'fs';
+import * as path from 'path';
 
 // ---------------------------------------------------------------------------
 // Mirrored types from vscjava.vscode-java-test's proposed API
@@ -90,7 +92,7 @@ export async function activate(_context: vscode.ExtensionContext): Promise<void>
         return;
     }
 
-    const runner = new TafRunner();
+    const runner = new TafRunner(_context);
     api.registerTestProfile(PROFILE_NAME, vscode.TestRunProfileKind.Run, runner);
     api.registerTestProfile(PROFILE_NAME, vscode.TestRunProfileKind.Debug, runner);
     console.log('SWAT TAF Runner: registered "taf" run/debug profiles.');
@@ -107,6 +109,8 @@ class TafRunner implements TestRunner {
     private readonly finishEmitter = new vscode.EventEmitter<TestFinishEvent>();
     readonly onDidChangeTestItemStatus = this.statusEmitter.event;
     readonly onDidFinishTestRun = this.finishEmitter.event;
+
+    constructor(private readonly extensionContext: vscode.ExtensionContext) {}
 
     async launch(context: IRunTestContext): Promise<void> {
         try {
@@ -159,6 +163,40 @@ class TafRunner implements TestRunner {
      * Runs one TAF test class (or nested suite) in its own JVM and reports the verdict.
      * @param classId test item id of the class, format `project@pkg.Class[$Nested]`
      */
+    /**
+     * Builds a maas-free TAF execution template by removing the MaasReporter block from the
+     * repo's own templates/default.yaml (auto-tracks framework changes), writes it to the
+     * extension's global storage, and returns its absolute path. Returns '' on failure
+     * (caller then falls back to the stock template).
+     */
+    private async deriveNoMaasTemplate(workspaceFolder: vscode.WorkspaceFolder): Promise<string> {
+        try {
+            const source = path.join(workspaceFolder.uri.fsPath,
+                'framework', 'taf_core', 'src', 'main', 'resources', 'templates', 'default.yaml');
+            const yaml = await fs.promises.readFile(source, 'utf8');
+            const stripped = stripMaasReporterBlock(yaml);
+            if (stripped === null) {
+                vscode.window.showWarningMessage(
+                    'SWAT TAF Runner: could not strip MaasReporter from framework/taf_core templates/default.yaml — running with the stock template.');
+                return '';
+            }
+            const dir = this.extensionContext.globalStorageUri.fsPath;
+            await fs.promises.mkdir(dir, { recursive: true });
+            const target = path.join(dir, 'default-no-maas.yaml');
+            await fs.promises.writeFile(target, stripped, 'utf8');
+            return target;
+        } catch (error) {
+            console.warn('SWAT TAF Runner: failed to derive no-maas template', error);
+            vscode.window.showWarningMessage(
+                'SWAT TAF Runner: could not generate the no-maas template — running with the stock template (maas 400 spam possible).');
+            return '';
+        }
+    }
+
+    /**
+     * Runs one TAF test class (or nested suite) in its own JVM and reports the verdict.
+     * @param classId test item id of the class, format `project@pkg.Class[$Nested]`
+     */
     private async runOneClass(classId: string, methodIds: string[], context: IRunTestContext): Promise<void> {
         const fqcn = classId.substring(classId.indexOf('@') + 1); // already uses '$' for nested suites — TAF-ready
         const startedAt = Date.now();
@@ -192,11 +230,21 @@ class TafRunner implements TestRunner {
         if (dispatcherProperties) {
             vmArgs.push(`-Ddispatcher.properties=${dispatcherProperties}`);
         }
-        // System properties override the dispatcher properties file (TafProperties):
-        // -DliveReportEnabled=false wins over liveReportEnabled=true in default.properties.
         const liveReport = cfg.get<boolean>('liveReport') ?? true;
         if (!liveReport) {
+            // Dispatcher-side flag (skips StaticSuiteProtocol live-report processing).
             vmArgs.push('-DliveReportEnabled=false');
+        }
+        // Execution template selection. System properties override the properties file
+        // (TafProperties: "System property already defined, ignoring value from properties file").
+        // liveReport=false needs MaasReporter GONE from the taf.template — the reporter is
+        // declared unconditionally in templates/default.yaml and only uploads to maas.
+        let tafTemplate = cfg.get<string>('tafTemplate') ?? '';
+        if (!tafTemplate && !liveReport) {
+            tafTemplate = await this.deriveNoMaasTemplate(context.workspaceFolder);
+        }
+        if (tafTemplate) {
+            vmArgs.push(`-Dtaf.template=${tafTemplate}`);
         }
         if (testbenchName) {
             vmArgs.push(`-Dtestbench.name=${testbenchName}`, `-Dtestbench.expression=bench.nameMatches('${testbenchName}')`);
@@ -315,4 +363,38 @@ function parseVerdict(output: string, exitCode: number | undefined): { state: Te
 function tail(text: string, maxLines: number): string {
     const lines = text.split(/\r?\n/);
     return lines.slice(Math.max(0, lines.length - maxLines)).join('\n');
+}
+
+/**
+ * Removes the `type: "com.ericsson.taf.core.report.MaasReporter"` entry from a taf template's
+ * reporter list. Entry braces are at exactly 4-space indent (nested config braces are deeper).
+ * Returns null if the block can't be located safely.
+ */
+function stripMaasReporterBlock(yaml: string): string | null {
+    const lines = yaml.split('\n');
+    const typeIdx = lines.findIndex(l => l.includes('type: "com.ericsson.taf.core.report.MaasReporter"'));
+    if (typeIdx < 0) {
+        return null;
+    }
+    let start = -1;
+    for (let i = typeIdx; i >= 0; i--) {
+        if (/^    \{$/.test(lines[i])) { start = i; break; }
+    }
+    let end = -1;
+    for (let i = typeIdx; i < lines.length; i++) {
+        if (/^    \}$/.test(lines[i])) { end = i; break; }
+    }
+    if (start < 0 || end < 0) {
+        return null;
+    }
+    if (!lines.slice(start, end + 1).join('\n').includes('MaasReporter')) {
+        return null;
+    }
+    lines.splice(start, end - start + 1);
+    // If the removed entry was the list's last one, drop the now-dangling comma on the previous entry.
+    const nextNonEmpty = lines.slice(start).find(l => l.trim().length > 0) ?? '';
+    if (nextNonEmpty.trim().startsWith(']') && start > 0 && lines[start - 1].trimEnd().endsWith('},')) {
+        lines[start - 1] = lines[start - 1].trimEnd().slice(0, -1);
+    }
+    return lines.join('\n');
 }

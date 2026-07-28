@@ -165,7 +165,8 @@ dependency — VS Code ensures it is installed and activated first.
 | `swat-taf-runner.dispatcherProperties` | `templates/dispatcher/default.properties` | Value of `-Ddispatcher.properties`. **Empty string = standalone mode** (like `taf-run.sh -s`, bypasses the dispatcher). |
 | `swat-taf-runner.testbenchName` | `""` (auto) | Pin a testbench: adds `-Dtestbench.name=X -Dtestbench.expression=bench.nameMatches('X')`. |
 | `swat-taf-runner.extraVmArgs` | `[]` | Extra JVM args appended to every launch, e.g. `["-Xmx8G"]`. |
-| `swat-taf-runner.liveReport` | `true` | Live maas reporting. `true` = upload to the maoni regression matrix (taf-run.sh parity). **`false` = recommended for local dev runs**: no maas 400 spam and no up-to-30-min push-retry tail at JVM shutdown. The local JCAT html report (ml-test-logs) is still produced. |
+| `swat-taf-runner.liveReport` | `true` | Live maas reporting. `true` = upload to the maoni regression matrix (taf-run.sh parity). **`false` = recommended for local dev runs**: MaasReporter is removed from the TAF execution template (see below) + `-DliveReportEnabled=false`. No maas 400 spam, no up-to-30-min push-retry tail at JVM shutdown. The local JCAT html report (ml-test-logs) is still produced. |
+| `swat-taf-runner.tafTemplate` | `""` | Absolute path to your own TAF execution template (yaml), passed as `-Dtaf.template`. Overrides the auto-derived no-maas template. Empty = framework default (`templates/default.yaml`). |
 
 Example — standalone mode on a specific bench, no matrix upload:
 
@@ -194,10 +195,26 @@ Consequences:
 - those events are missing from the maoni matrix (TEST verdict pushes may still
   succeed — check your matrix page).
 
-**Fix for local dev runs:** set `"swat-taf-runner.liveReport": false`
-(emits `-DliveReportEnabled=false`, which overrides `default.properties` —
-system properties win over the dispatcher properties file). This is the same
-switch the framework's own local-run tooling uses (`TemplateCommandBuilder`).
+**Fix for local dev runs (v0.0.3+):** set `"swat-taf-runner.liveReport": false`.
+The extension then derives a **maas-free execution template** on every launch:
+it reads the repo's own `framework/taf_core/src/main/resources/templates/default.yaml`,
+removes the `MaasReporter` reporter entry, writes the result to the extension's
+global-storage dir, and launches with `-Dtaf.template=<derived file>` (plus
+`-DliveReportEnabled=false` for the dispatcher side). Because the derived file is
+regenerated from the repo on each launch, it automatically tracks framework
+changes. System properties override the properties file
+(`TafProperties`: *"System property already defined, ignoring value from properties file"*),
+so `-Dtaf.template` wins over `templates/default.properties`.
+
+Why not just `-DliveReportEnabled=false`? That flag is consumed by the
+**dispatcher-side** protocol (`StaticSuiteProtocol`) and only skips dispatcher
+live-report processing. The maas pushes come from `MaasReporter`, which is
+declared unconditionally in the **execution** template (`taf.template` →
+`templates/default.yaml`) — only replacing that template removes it.
+
+If you prefer full control, maintain your own template copy and point
+`swat-taf-runner.tafTemplate` at it.
+
 The proper long-term fix belongs to the TAF framework (populate `suiteFile` for
 ad-hoc runs / skip those pushes) — consider filing an MTAFE ticket.
 
