@@ -165,13 +165,41 @@ dependency — VS Code ensures it is installed and activated first.
 | `swat-taf-runner.dispatcherProperties` | `templates/dispatcher/default.properties` | Value of `-Ddispatcher.properties`. **Empty string = standalone mode** (like `taf-run.sh -s`, bypasses the dispatcher). |
 | `swat-taf-runner.testbenchName` | `""` (auto) | Pin a testbench: adds `-Dtestbench.name=X -Dtestbench.expression=bench.nameMatches('X')`. |
 | `swat-taf-runner.extraVmArgs` | `[]` | Extra JVM args appended to every launch, e.g. `["-Xmx8G"]`. |
+| `swat-taf-runner.liveReport` | `true` | Live maas reporting. `true` = upload to the maoni regression matrix (taf-run.sh parity). **`false` = recommended for local dev runs**: no maas 400 spam and no up-to-30-min push-retry tail at JVM shutdown. The local JCAT html report (ml-test-logs) is still produced. |
 
-Example — standalone mode on a specific bench:
+Example — standalone mode on a specific bench, no matrix upload:
 
 ```jsonc
 "swat-taf-runner.dispatcherProperties": "",
-"swat-taf-runner.testbenchName": "ci-336"
+"swat-taf-runner.testbenchName": "ci-336",
+"swat-taf-runner.liveReport": false
 ```
+
+### About the maas `400 suiteFile required` errors
+
+For **ad-hoc class runs** (`-Dtaf.suite=<FQCN>`, exactly what `taf-run.sh <Class>` and
+this extension both do), TAF reports SETUP/TEARDOWN events to maas with
+`suiteFile = null` (the suite path is only populated for suite-XML/factory-driven
+runs; see `MaasReporter.createBeforeSuiteDataMap` → `tafTestTree.getSuitePath()`).
+Maas rejects those pushes with `400 {"suiteFile":["This field is required."]}`.
+This is **framework behavior, identical under `taf-run.sh`** — verify with
+`scripts/taf-run.sh -v SecondaryNtpTests` if in doubt.
+
+Consequences:
+
+- repeated `Failed to push JSON` ERROR spam during the run,
+- at JVM shutdown, `HttpPostJsonAsync.join()` retries the rejected pushes for
+  **5–30 minutes** before the process exits — the run looks "stuck/looping" at
+  the end,
+- those events are missing from the maoni matrix (TEST verdict pushes may still
+  succeed — check your matrix page).
+
+**Fix for local dev runs:** set `"swat-taf-runner.liveReport": false`
+(emits `-DliveReportEnabled=false`, which overrides `default.properties` —
+system properties win over the dispatcher properties file). This is the same
+switch the framework's own local-run tooling uses (`TemplateCommandBuilder`).
+The proper long-term fix belongs to the TAF framework (populate `suiteFile` for
+ad-hoc runs / skip those pushes) — consider filing an MTAFE ticket.
 
 ---
 

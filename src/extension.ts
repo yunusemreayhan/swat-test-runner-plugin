@@ -192,6 +192,12 @@ class TafRunner implements TestRunner {
         if (dispatcherProperties) {
             vmArgs.push(`-Ddispatcher.properties=${dispatcherProperties}`);
         }
+        // System properties override the dispatcher properties file (TafProperties):
+        // -DliveReportEnabled=false wins over liveReportEnabled=true in default.properties.
+        const liveReport = cfg.get<boolean>('liveReport') ?? true;
+        if (!liveReport) {
+            vmArgs.push('-DliveReportEnabled=false');
+        }
         if (testbenchName) {
             vmArgs.push(`-Dtestbench.name=${testbenchName}`, `-Dtestbench.expression=bench.nameMatches('${testbenchName}')`);
         }
