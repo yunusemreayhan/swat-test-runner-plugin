@@ -2,7 +2,7 @@
   "name": "swat-taf-runner",
   "displayName": "SWAT TAF Test Runner",
   "description": "Run Ericsson SWAT TAF tests (com.ericsson.taf.Main) from the VS Code Test Explorer. Works on top of the unmodified vscode-java-test extension.",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "publisher": "ehnxnsm",
   "license": "MIT",
   "engines": {

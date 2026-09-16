@@ -4,6 +4,16 @@ A small VS Code extension that lets you **run and debug Ericsson SWAT TAF tests
 (`Ml66_*Test` etc.) directly from the Test Explorer** — with proper pass/fail
 reporting — without modifying the official *Test Runner for Java* extension.
 
+> **0.0.7 changelog**
+> - Fix the testbench pin expression. vmArgs do not reach the JVM verbatim: vscode-java-debug
+>   serializes the array (`concatArgs`) and the Java debug server re-parses the string with a
+>   quote-aware parser (`DebugUtility.parseArguments`) that **strips plain single quotes**. TAF
+>   therefore received `bench.nameMatches(ci-329-ml66-small)` and the Poolaren JEXL evaluation
+>   aborted the suite with *"variable 'ci' is undefined"*. The quotes are now backslash-escaped
+>   (``bench.nameMatches(\'<name>\')``) in both the `taf` profile and the stock guard, so the JVM
+>   property arrives as `bench.nameMatches('<name>')`. Double quotes were rejected: they survive
+>   the parser but would break the `expression: "${testbench.expression}"` YAML scalar.
+>
 > **0.0.6 changelog**
 > - The maas guard now also mirrors `swat-taf-runner.testbenchName` into `java.test.config`
 >   (`-Dtestbench.name` / `-Dtestbench.expression`) and sets `workingDirectory` to the repo root

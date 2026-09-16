@@ -245,7 +245,13 @@ class TafRunner implements TestRunner {
             vmArgs.push(`-Dtaf.template=${tafTemplate}`);
         }
         if (testbenchName) {
-            vmArgs.push(`-Dtestbench.name=${testbenchName}`, `-Dtestbench.expression=bench.nameMatches('${testbenchName}')`);
+            // NOTE: the single quotes around the bench name MUST be backslash-escaped.
+            // vscode-java-debug serializes the vmArgs array (concatArgs) and the Java debug server
+            // then re-parses that string with a quote-aware parser (DebugUtility.parseArguments),
+            // which strips plain single quotes — TAF would receive
+            // `bench.nameMatches(ci-329-...)` and JEXL fails with "variable 'ci' is undefined".
+            vmArgs.push(`-Dtestbench.name=${testbenchName}`,
+                `-Dtestbench.expression=bench.nameMatches(\\'${testbenchName}\\')`);
         }
         vmArgs.push(...extraVmArgs);
 
@@ -517,7 +523,9 @@ async function syncStockRunGuardInternal(extensionContext: vscode.ExtensionConte
     if (testbenchName) {
         // Mirror the taf profile's testbench pin, so a stock run resolves (and locks) a concrete
         // bench instead of matching every CI bench and aborting in ResolveTestBenchMeta.
-        wantedVmArgs.push(`-Dtestbench.name=${testbenchName}`, `-Dtestbench.expression=bench.nameMatches('${testbenchName}')`);
+        // The single quotes must be backslash-escaped (see the note in TafRunner.runOneClass).
+        wantedVmArgs.push(`-Dtestbench.name=${testbenchName}`,
+            `-Dtestbench.expression=bench.nameMatches(\\'${testbenchName}\\')`);
     }
     const wantedEntry: Record<string, unknown> = {
         name: GUARD_CONFIG_NAME,
