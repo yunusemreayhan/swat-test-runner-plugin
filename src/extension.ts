@@ -7,6 +7,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
+import { spawn } from 'child_process';
 
 // ---------------------------------------------------------------------------
 // Mirrored types from vscjava.vscode-java-test's proposed API
@@ -173,6 +174,25 @@ class TafRunner implements TestRunner {
                 if (answer !== 'Run') {
                     this.finishEmitter.fire({ statusCode: 0 });
                     return;
+                }
+            }
+
+            // Optional pre-run Maven build: JDT-LS autobuild is disabled in the swat workspace, so
+            // edited test code is only picked up after `scripts/taf-run.sh -c` (mvn compile -pl taf_tests).
+            const buildMode = vscode.workspace.getConfiguration('swat-taf-runner', context.workspaceFolder.uri)
+                .get<string>('buildBeforeRun') ?? 'auto';
+            if (buildMode !== 'never') {
+                const stale = buildMode === 'always' || await isTestBuildStale(context.workspaceFolder);
+                if (stale) {
+                    const build = await runIncrementalBuild(context.workspaceFolder, context.testRun);
+                    if (!build.ok) {
+                        const message = `TAF build failed (scripts/taf-run.sh -c):\n${tail(build.output, 40)}`;
+                        for (const classId of classIds) {
+                            this.statusEmitter.fire({ testId: classId, state: TestResultState.Errored, message });
+                        }
+                        this.finishEmitter.fire({ statusCode: 2, message: `SWAT TAF Runner: ${message}` });
+                        return;
+                    }
                 }
             }
 
@@ -438,6 +458,99 @@ async function deriveNoMaasTemplate(extensionContext: vscode.ExtensionContext, w
         console.warn('SWAT TAF Runner: failed to derive no-maas template', error);
         return '';
     }
+}
+
+// ---------------------------------------------------------------------------
+// Pre-run build (JDT-LS autobuild is disabled in the swat workspace)
+// ---------------------------------------------------------------------------
+
+/**
+ * Newest mtime (ms) of any file below `root`; 0 when the directory does not exist.
+ * Build/VCS directories are skipped on purpose.
+ */
+async function newestMtime(root: string): Promise<number> {
+    let newest = 0;
+    const stack: string[] = [root];
+    while (stack.length > 0) {
+        const dir = stack.pop() as string;
+        let entries: fs.Dirent[];
+        try {
+            entries = await fs.promises.readdir(dir, { withFileTypes: true });
+        } catch {
+            continue;
+        }
+        for (const entry of entries) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) {
+                if (entry.name === 'target' || entry.name === '.git' || entry.name === 'node_modules') {
+                    continue;
+                }
+                stack.push(full);
+            } else if (entry.isFile()) {
+                try {
+                    const stat = await fs.promises.stat(full);
+                    if (stat.mtimeMs > newest) {
+                        newest = stat.mtimeMs;
+                    }
+                } catch { /* ignore unreadable files */ }
+            }
+        }
+    }
+    return newest;
+}
+
+/** True when taf_tests sources/resources are newer than the output under taf_tests/target. */
+async function isTestBuildStale(folder: vscode.WorkspaceFolder): Promise<boolean> {
+    const base = folder.uri.fsPath;
+    const [srcNewest, classesNewest, testClassesNewest] = await Promise.all([
+        newestMtime(path.join(base, 'taf_tests', 'src')),
+        newestMtime(path.join(base, 'taf_tests', 'target', 'classes')),
+        newestMtime(path.join(base, 'taf_tests', 'target', 'test-classes')),
+    ]);
+    if (srcNewest === 0) {
+        return false; // not a swat checkout — nothing to build
+    }
+    if (classesNewest === 0 && testClassesNewest === 0) {
+        return true; // never built
+    }
+    return srcNewest > Math.max(classesNewest, testClassesNewest);
+}
+
+/**
+ * Runs `scripts/taf-run.sh -r <folder> -c` (fast incremental build: `mvn compile -pl taf_tests`)
+ * and mirrors the output into the Test Results view. Resolves with `ok=false` when the build
+ * fails or the script cannot be started.
+ */
+async function runIncrementalBuild(folder: vscode.WorkspaceFolder, testRun: vscode.TestRun): Promise<{ ok: boolean; output: string }> {
+    const script = path.join(folder.uri.fsPath, 'scripts', 'taf-run.sh');
+    if (!fs.existsSync(script)) {
+        console.warn('SWAT TAF Runner: scripts/taf-run.sh not found — skipping the pre-run build.');
+        return { ok: true, output: '' };
+    }
+    testRun.appendOutput('\r\n=== SWAT TAF Runner: sources changed → building (scripts/taf-run.sh -c) ===\r\n');
+    return await new Promise<{ ok: boolean; output: string }>((resolve) => {
+        let output = '';
+        const child = spawn('bash', [script, '-r', folder.uri.fsPath, '-c'], { cwd: folder.uri.fsPath });
+        const onData = (data: Buffer): void => {
+            const text = data.toString();
+            output += text;
+            testRun.appendOutput(text.replace(/\r?\n/g, '\r\n'));
+        };
+        child.stdout?.on('data', onData);
+        child.stderr?.on('data', onData);
+        const cancellation = testRun.token.onCancellationRequested(() => {
+            try { child.kill(); } catch { /* ignore */ }
+        });
+        child.on('error', (error) => {
+            cancellation.dispose();
+            output += `\n${String(error)}`;
+            resolve({ ok: false, output });
+        });
+        child.on('close', (code) => {
+            cancellation.dispose();
+            resolve({ ok: code === 0, output });
+        });
+    });
 }
 
 // ---------------------------------------------------------------------------

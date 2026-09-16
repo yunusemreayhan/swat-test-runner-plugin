@@ -4,6 +4,15 @@ A small VS Code extension that lets you **run and debug Ericsson SWAT TAF tests
 (`Ml66_*Test` etc.) directly from the Test Explorer** — with proper pass/fail
 reporting — without modifying the official *Test Runner for Java* extension.
 
+> **0.0.8 changelog**
+> - New setting **`swat-taf-runner.buildBeforeRun`** (`auto` | `always` | `never`, default `auto`):
+>   before the first JVM of a `taf` profile run, the plugin checks whether anything under
+>   `taf_tests/src` is newer than `taf_tests/target` and, if so, runs `scripts/taf-run.sh -c`
+>   (fast `mvn compile -pl taf_tests`) automatically — output is mirrored into Test Results and a
+>   build failure aborts the run with the compiler output. No more remembering the manual build
+>   step (JDT-LS autobuild is disabled in the swat workspace). Full builds for framework/shared
+>   changes (`taf-run.sh -C`) are still manual.
+>
 > **0.0.7 changelog**
 > - Fix the testbench pin expression. vmArgs do not reach the JVM verbatim: vscode-java-debug
 >   serializes the array (`concatArgs`) and the Java debug server re-parses the string with a
@@ -126,6 +135,10 @@ scripts/taf-run.sh -c        # fast: compile taf_tests only
 scripts/taf-run.sh -C        # full: after git pull / shared module changes
 ```
 
+From v0.0.8 the **fast build runs automatically** for `taf` profile runs when `taf_tests` sources
+changed (`swat-taf-runner.buildBeforeRun`, default `auto` — see §6). The manual commands above are
+still useful for `-C` full builds after a `git pull` or framework/`taf_shared` changes.
+
 ---
 
 ## 3. Build the VSIX (on localpc — this repo)
@@ -209,6 +222,7 @@ dependency — VS Code ensures it is installed and activated first.
 | `swat-taf-runner.liveReport` | `true` | Live maas reporting. `true` = upload to the maoni regression matrix (taf-run.sh parity). **`false` = recommended for local dev runs**: MaasReporter is removed from the TAF execution template (see below) + `-DliveReportEnabled=false`. No maas 400 spam, no up-to-30-min push-retry tail at JVM shutdown. The local JCAT html report (ml-test-logs) is still produced. |
 | `swat-taf-runner.tafTemplate` | `""` | Absolute path to your own TAF execution template (yaml), passed as `-Dtaf.template`. Overrides the auto-derived no-maas template. Empty = framework default (`templates/default.yaml`). |
 | `swat-taf-runner.guardStockRuns` | `true` | While `liveReport` is `false`, keep `java.test.config`/`java.test.defaultConfig` in sync so that **stock** *Run Tests* / *Debug Tests* launches also get the no-maas template + `-DliveReportEnabled=false`. This is what shuts off the maas 400 spam for accidental stock-profile runs. Existing user configs are never overwritten (the guard is skipped on conflicts — check the *Extension Host* log for a `SWAT TAF Runner:` line). |
+| `swat-taf-runner.buildBeforeRun` | `"auto"` | Pre-run Maven build for `taf` profile runs. `auto` = run `scripts/taf-run.sh -c` (fast `mvn compile -pl taf_tests`) only when `taf_tests/src` is newer than `taf_tests/target`; `always` = build on every run; `never` = old behavior (build manually). Build output goes to Test Results; a failing build aborts the run with the compiler output. Full builds after framework/shared changes still need `scripts/taf-run.sh -C`. |
 
 Example — standalone mode on a specific bench, no matrix upload:
 
@@ -289,7 +303,8 @@ ad-hoc runs / skip those pushes) — consider filing an MTAFE ticket.
 | No TAF tests in the Testing view | `java.import.maven.disableTestClasspathFlag` missing or set after import → set it, then *Java: Clean Java Language Server Workspace* and re-import. |
 | "Failed to resolve launch arguments" | JDT-LS is still importing the Maven projects — wait for the status-bar thumbs-up and retry. |
 | Launch dies with tons of compile errors | `java.debug.settings.forceBuildBeforeLaunch` is `true` (workspace settings override machine settings) → set it to `false`; build with Maven (`taf-run.sh -c`). |
-| Tests run but breakpoints are stale/not hit | You edited code without recompiling — VS Code does not build; run `taf-run.sh -c` and retry. |
+| Tests run but breakpoints are stale/not hit | You edited code without recompiling. With `swat-taf-runner.buildBeforeRun: auto` (default) the `taf` profile rebuilds `taf_tests` automatically; framework/`taf_shared` changes still need `scripts/taf-run.sh -C`. |
+| Run aborts with `TAF build failed (scripts/taf-run.sh -c)` | The pre-run Maven build failed — read the compiler output in Test Results (or run `scripts/taf-run.sh -c` manually). |
 | Class shows "errored" | No `PASSED`/`FAILED` markers found in output — open **Test Results** and read the log (usually a framework/testbench init failure, not a test failure). |
 | Wrong Java version | Set `swat-taf-runner.javaHome` to a Java 25 home. |
 | JUnit unit tests (src/test/java) don't run with the taf profile | By design — the taf profile only handles TestNG/TAF tests. Use the stock *Run Tests* profile for unit tests (choose it from the ▾ dropdown). |

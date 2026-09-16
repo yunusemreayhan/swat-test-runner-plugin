@@ -2,7 +2,7 @@
   "name": "swat-taf-runner",
   "displayName": "SWAT TAF Test Runner",
   "description": "Run Ericsson SWAT TAF tests (com.ericsson.taf.Main) from the VS Code Test Explorer. Works on top of the unmodified vscode-java-test extension.",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "publisher": "ehnxnsm",
   "license": "MIT",
   "engines": {
@@ -59,6 +59,16 @@
           "type": "boolean",
           "default": true,
           "description": "When liveReport is false: keep java.test.config / java.test.defaultConfig in sync so that EVERY Test Explorer run — including runs started with the built-in stock 'Run Tests'/'Debug Tests' profiles — launches with -Dtaf.template=<derived no-maas template>, -DliveReportEnabled=false and (when testbenchName is set) the -Dtestbench.name/-Dtestbench.expression pin. This prevents the maas '400 suiteFile required' spam and the up-to-30-minute push-retry tail, and lets stock runs execute as TAF standalone runs (like taf-run.sh -s <bench>) instead of aborting on bench resolution. Existing java.test.config entries are never overwritten; the guard is skipped when a conflicting configuration is present."
+        },
+        "swat-taf-runner.buildBeforeRun": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "always",
+            "never"
+          ],
+          "default": "auto",
+          "description": "Run the fast Maven build (scripts/taf-run.sh -c, i.e. `mvn compile -pl taf_tests`) before starting the TAF JVMs of a `taf` profile run. Needed because JDT-LS autobuild is disabled in the swat workspace (java.autobuild.enabled=false) and ECJ cannot build swat cleanly. 'auto' (default) builds only when taf_tests sources/resources are newer than taf_tests/target, 'always' builds on every run, 'never' disables the check. Note: framework/shared-module changes still require a manual full build (scripts/taf-run.sh -C)."
         }
       }
     },
