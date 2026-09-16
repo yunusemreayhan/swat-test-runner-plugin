@@ -2,7 +2,7 @@
   "name": "swat-taf-runner",
   "displayName": "SWAT TAF Test Runner",
   "description": "Run Ericsson SWAT TAF tests (com.ericsson.taf.Main) from the VS Code Test Explorer. Works on top of the unmodified vscode-java-test extension.",
-  "version": "0.0.8",
+  "version": "0.0.9",
   "publisher": "ehnxnsm",
   "license": "MIT",
   "engines": {
@@ -69,6 +69,17 @@
           ],
           "default": "auto",
           "description": "Run the fast Maven build (scripts/taf-run.sh -c, i.e. `mvn compile -pl taf_tests`) before starting the TAF JVMs of a `taf` profile run. Needed because JDT-LS autobuild is disabled in the swat workspace (java.autobuild.enabled=false) and ECJ cannot build swat cleanly. 'auto' (default) builds only when taf_tests sources/resources are newer than taf_tests/target, 'always' builds on every run, 'never' disables the check. Note: framework/shared-module changes still require a manual full build (scripts/taf-run.sh -C)."
+        },
+        "swat-taf-runner.buildMavenArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "-o",
+            "-Dmaven.compiler.useIncrementalCompilation=false"
+          ],
+          "description": "Extra arguments for the pre-run Maven build, exported via the MAVEN_ARGS environment variable (Maven 3.9+). The defaults make a rebuild-after-edit ~15x faster: '-o' (offline) and '-Dmaven.compiler.useIncrementalCompilation=false' (compile only stale sources instead of all ~6.6k sources; 52s → ~3.5s measured). Caveats: with stale-sources-only compilation, classes that inlined constants from a changed helper may stay stale — run a full build (scripts/taf-run.sh -C) after signature/constant changes in shared code; remove '-o' if dependencies changed."
         }
       }
     },

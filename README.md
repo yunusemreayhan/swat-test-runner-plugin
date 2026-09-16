@@ -4,6 +4,13 @@ A small VS Code extension that lets you **run and debug Ericsson SWAT TAF tests
 (`Ml66_*Test` etc.) directly from the Test Explorer** — with proper pass/fail
 reporting — without modifying the official *Test Runner for Java* extension.
 
+> **0.0.9 changelog**
+> - The pre-run build is now **~15x faster**: `swat-taf-runner.buildMavenArgs` (default
+>   `["-o", "-Dmaven.compiler.useIncrementalCompilation=false"]`, exported via `MAVEN_ARGS`) makes
+>   Maven compile only stale sources instead of the whole `taf_tests` module — measured **52s → 3.5s**
+>   for a one-file edit on citrix (no-op re-check ≈ 2.6s). Caveat: after changing constants/signatures
+>   in shared helpers, run a full build (`scripts/taf-run.sh -C`); drop `-o` if dependencies changed.
+>
 > **0.0.8 changelog**
 > - New setting **`swat-taf-runner.buildBeforeRun`** (`auto` | `always` | `never`, default `auto`):
 >   before the first JVM of a `taf` profile run, the plugin checks whether anything under
@@ -223,6 +230,7 @@ dependency — VS Code ensures it is installed and activated first.
 | `swat-taf-runner.tafTemplate` | `""` | Absolute path to your own TAF execution template (yaml), passed as `-Dtaf.template`. Overrides the auto-derived no-maas template. Empty = framework default (`templates/default.yaml`). |
 | `swat-taf-runner.guardStockRuns` | `true` | While `liveReport` is `false`, keep `java.test.config`/`java.test.defaultConfig` in sync so that **stock** *Run Tests* / *Debug Tests* launches also get the no-maas template + `-DliveReportEnabled=false`. This is what shuts off the maas 400 spam for accidental stock-profile runs. Existing user configs are never overwritten (the guard is skipped on conflicts — check the *Extension Host* log for a `SWAT TAF Runner:` line). |
 | `swat-taf-runner.buildBeforeRun` | `"auto"` | Pre-run Maven build for `taf` profile runs. `auto` = run `scripts/taf-run.sh -c` (fast `mvn compile -pl taf_tests`) only when `taf_tests/src` is newer than `taf_tests/target`; `always` = build on every run; `never` = old behavior (build manually). Build output goes to Test Results; a failing build aborts the run with the compiler output. Full builds after framework/shared changes still need `scripts/taf-run.sh -C`. |
+| `swat-taf-runner.buildMavenArgs` | `["-o", "-Dmaven.compiler.useIncrementalCompilation=false"]` | Args for the pre-run Maven build, passed via `MAVEN_ARGS` (Maven 3.9+). Defaults: offline + only-stale-sources → ~3.5s per one-file edit instead of ~52s. Set to `[]` for stock Maven behavior (recompiles all sources — but always correct). |
 
 Example — standalone mode on a specific bench, no matrix upload:
 

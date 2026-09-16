@@ -520,6 +520,10 @@ async function isTestBuildStale(folder: vscode.WorkspaceFolder): Promise<boolean
  * Runs `scripts/taf-run.sh -r <folder> -c` (fast incremental build: `mvn compile -pl taf_tests`)
  * and mirrors the output into the Test Results view. Resolves with `ok=false` when the build
  * fails or the script cannot be started.
+ *
+ * `swat-taf-runner.buildMavenArgs` is exported via the MAVEN_ARGS environment variable (Maven 3.9+).
+ * The defaults (`-o -Dmaven.compiler.useIncrementalCompilation=false`) cut a 1-file rebuild from
+ * ~52s (compiler plugin recompiles all ~6.6k sources) to ~3.5s (only stale sources).
  */
 async function runIncrementalBuild(folder: vscode.WorkspaceFolder, testRun: vscode.TestRun): Promise<{ ok: boolean; output: string }> {
     const script = path.join(folder.uri.fsPath, 'scripts', 'taf-run.sh');
@@ -527,10 +531,14 @@ async function runIncrementalBuild(folder: vscode.WorkspaceFolder, testRun: vsco
         console.warn('SWAT TAF Runner: scripts/taf-run.sh not found — skipping the pre-run build.');
         return { ok: true, output: '' };
     }
-    testRun.appendOutput('\r\n=== SWAT TAF Runner: sources changed → building (scripts/taf-run.sh -c) ===\r\n');
+    const mavenArgs = vscode.workspace.getConfiguration('swat-taf-runner', folder.uri).get<string[]>('buildMavenArgs') ?? [];
+    testRun.appendOutput(`\r\n=== SWAT TAF Runner: sources changed → building (scripts/taf-run.sh -c, MAVEN_ARGS='${mavenArgs.join(' ')}') ===\r\n`);
     return await new Promise<{ ok: boolean; output: string }>((resolve) => {
         let output = '';
-        const child = spawn('bash', [script, '-r', folder.uri.fsPath, '-c'], { cwd: folder.uri.fsPath });
+        const child = spawn('bash', [script, '-r', folder.uri.fsPath, '-c'], {
+            cwd: folder.uri.fsPath,
+            env: { ...process.env, ...(mavenArgs.length > 0 ? { MAVEN_ARGS: mavenArgs.join(' ') } : {}) },
+        });
         const onData = (data: Buffer): void => {
             const text = data.toString();
             output += text;
