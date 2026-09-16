@@ -2,7 +2,7 @@
   "name": "swat-taf-runner",
   "displayName": "SWAT TAF Test Runner",
   "description": "Run Ericsson SWAT TAF tests (com.ericsson.taf.Main) from the VS Code Test Explorer. Works on top of the unmodified vscode-java-test extension.",
-  "version": "0.0.3",
+  "version": "0.0.6",
   "publisher": "ehnxnsm",
   "license": "MIT",
   "engines": {
@@ -54,9 +54,20 @@
           "type": "string",
           "default": "",
           "description": "Absolute path to a custom TAF execution template (yaml), passed as -Dtaf.template. Overrides the auto-derived template from swat-taf-runner.liveReport=false. Empty = framework default (templates/default.yaml)."
+        },
+        "swat-taf-runner.guardStockRuns": {
+          "type": "boolean",
+          "default": true,
+          "description": "When liveReport is false: keep java.test.config / java.test.defaultConfig in sync so that EVERY Test Explorer run — including runs started with the built-in stock 'Run Tests'/'Debug Tests' profiles — launches with -Dtaf.template=<derived no-maas template>, -DliveReportEnabled=false and (when testbenchName is set) the -Dtestbench.name/-Dtestbench.expression pin. This prevents the maas '400 suiteFile required' spam and the up-to-30-minute push-retry tail, and lets stock runs execute as TAF standalone runs (like taf-run.sh -s <bench>) instead of aborting on bench resolution. Existing java.test.config entries are never overwritten; the guard is skipped when a conflicting configuration is present."
         }
       }
-    }
+    },
+    "commands": [
+      {
+        "command": "swat-taf-runner.syncMaasGuard",
+        "title": "SWAT TAF Runner: Re-apply maas guard to Test Explorer runs"
+      }
+    ]
   },
   "scripts": {
     "compile": "tsc -p ./",
